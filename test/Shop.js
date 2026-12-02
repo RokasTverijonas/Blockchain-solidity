@@ -5,8 +5,10 @@ import { network } from "hardhat";
 const { ethers } = await network.create();
 
 const PRICE = 10n ** 18n;
+const DELIVERY_PERIOD = 3600n;
+const CONFIRM_PERIOD = 3600n;
 
-const State = { Created: 0n, Paid: 1n, Confirmed: 2n, Delivered: 3n, Completed: 4n, Cancelled: 5n };
+const State = { Created: 0n, Paid: 1n, Confirmed: 2n, Delivered: 3n, Completed: 4n, Cancelled: 5n, Refunded: 6n};
 
 //helpers
 
@@ -43,7 +45,7 @@ async function contractBalance(shop) {
 
 async function deploy() {
     const [seller, buyer, courier, stranger] = await ethers.getSigners();
-    const shop = await ethers.deployContract("Shop", ["Knyga", PRICE]);
+    const shop = await ethers.deployContract("Shop", ["Knyga", PRICE, DELIVERY_PERIOD, CONFIRM_PERIOD]);
     return { shop, seller, buyer, courier, stranger };
 }
 
@@ -82,7 +84,7 @@ describe("Shop", () => {
         });
 
         it("rejects a zero price", async () => {
-            await expectRevert(ethers.deployContract("Shop", ["Knyga", 0n]), "Price must be positive");
+            await expectRevert(ethers.deployContract("Shop", ["Knyga", 0n, DELIVERY_PERIOD, CONFIRM_PERIOD]), "Price must be positive");
         });
     });
 

@@ -4,6 +4,9 @@ import { network } from "hardhat";
 const ITEM_NAME = "Knyga";
 const PRICE = 10n ** 18n;
 
+const DELIVERY_PERIOD = 120n;
+const CONFIRM_PERIOD = 120n;
+
 const { ethers } = await network.getOrCreate();
 
 const { chainId } = await ethers.provider.getNetwork();
@@ -13,7 +16,7 @@ if (chainId !== 31337n) {
 
 const [seller, buyer, courier] = await ethers.getSigners();
 
-const shop = await ethers.deployContract("Shop", [ITEM_NAME, PRICE]);
+const shop = await ethers.deployContract("Shop", [ITEM_NAME, PRICE, DELIVERY_PERIOD, CONFIRM_PERIOD]);
 await shop.waitForDeployment();
 const address = await shop.getAddress();
 
