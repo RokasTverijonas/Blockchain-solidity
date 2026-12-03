@@ -8,7 +8,7 @@ const PRICE = 10n ** 18n;
 const DELIVERY_PERIOD = 3600n;
 const CONFIRM_PERIOD = 3600n;
 
-const State = { Created: 0n, Paid: 1n, Confirmed: 2n, Delivered: 3n, Completed: 4n, Cancelled: 5n, Refunded: 6n};
+const State = { Paid: 0n, Confirmed: 1n, Delivered: 2n, Completed: 3n, Cancelled: 4n, Refunded: 5n };
 
 //helpers
 
@@ -43,6 +43,20 @@ async function contractBalance(shop) {
     return ethers.provider.getBalance(await shop.getAddress());
 }
 
+async function increaseTime(seconds) {
+    await ethers.provider.send("evm_increaseTime", [Number(seconds)]);
+    await ethers.provider.send("evm_mine", []);
+}
+
+async function blockTime(receipt) {
+    const block = await ethers.provider.getBlock(receipt.blockNumber);
+    return BigInt(block.timestamp);
+}
+
+async function getOrder(shop, id) {
+    return shop.orders(id);
+}
+
 async function deploy() {
     const [seller, buyer, courier, stranger] = await ethers.getSigners();
     const shop = await ethers.deployContract("Shop", ["Knyga", PRICE, DELIVERY_PERIOD, CONFIRM_PERIOD]);
@@ -52,19 +66,19 @@ async function deploy() {
 async function deployPaid() {
     const ctx = await deploy();
     await send(ctx.shop.connect(ctx.buyer).buy({ value: PRICE }));
-    return ctx;
+    return { ...ctx, id: 0n };
 }
 
 async function deployConfirmed() {
     const ctx = await deployPaid();
-    await send(ctx.shop.connect(ctx.seller).confirmOrder(ctx.courier.address));
+    await send(ctx.shop.connect(ctx.seller).confirmOrder(ctx.id, ctx.courier.address));
     return ctx;
 }
 
 async function deployCompleted() {
     const ctx = await deployConfirmed();
-    await send(ctx.shop.connect(ctx.courier).markDelivered());
-    await send(ctx.shop.connect(ctx.buyer).confirmReceived());
+    await send(ctx.shop.connect(ctx.courier).markDelivered(ctx.id));
+    await send(ctx.shop.connect(ctx.buyer).confirmReceived(ctx.id));
     return ctx;
 }
 
@@ -74,17 +88,24 @@ async function deployCompleted() {
 describe("Shop", () => {
 
     describe("Deployment", () => {
-        it("sets seller, item, price and Created state", async () => {
+        it("sets seller, item, price and periods", async () => {
             const { shop, seller } = await deploy();
 
             assert.equal(await shop.seller(), seller.address);
             assert.equal(await shop.itemName(), "Knyga");
             assert.equal(await shop.price(), PRICE);
-            assert.equal(await shop.state(), State.Created);
+            assert.equal(await shop.deliveryPeriod(), DELIVERY_PERIOD);
+            assert.equal(await shop.confirmPeriod(), CONFIRM_PERIOD);
+            assert.equal(await shop.orderCount(), 0n);
         });
 
         it("rejects a zero price", async () => {
             await expectRevert(ethers.deployContract("Shop", ["Knyga", 0n, DELIVERY_PERIOD, CONFIRM_PERIOD]), "Price must be positive");
+        });
+
+        it("rejects zero deadline periods", async () => {
+            await expectRevert(ethers.deployContract("Shop", ["Knyga", PRICE, 0n, CONFIRM_PERIOD]), "Periods must be positive");
+            await expectRevert(ethers.deployContract("Shop", ["Knyga", PRICE, DELIVERY_PERIOD, 0n]), "Periods must be positive");
         });
     });
 
@@ -94,29 +115,30 @@ describe("Shop", () => {
 
             const buyReceipt = await send(shop.connect(buyer).buy({ value: PRICE }));
             const purchased = findEvent(shop, buyReceipt, "Purchased");
+            assert.equal(purchased.args.orderId, 0n);
             assert.equal(purchased.args.buyer, buyer.address);
             assert.equal(purchased.args.amount, PRICE);
 
             assert.equal(await contractBalance(shop), PRICE);
 
-            const confirmReceipt = await send(shop.connect(seller).confirmOrder(courier.address));
+            const confirmReceipt = await send(shop.connect(seller).confirmOrder(0n, courier.address));
             assert.equal(findEvent(shop, confirmReceipt, "OrderConfirmed").args.courier, courier.address);
 
-            const deliverReceipt = await send(shop.connect(courier).markDelivered());
+            const deliverReceipt = await send(shop.connect(courier).markDelivered(0n));
             assert.ok(findEvent(shop, deliverReceipt, "Delivered"));
 
-            const receivedReceipt = await send(shop.connect(buyer).confirmReceived());
+            const receivedReceipt = await send(shop.connect(buyer).confirmReceived(0n));
             assert.ok(findEvent(shop, receivedReceipt, "Received"));
-            assert.equal(await shop.state(), State.Completed);
+            assert.equal((await getOrder(shop, 0n)).state, State.Completed);
 
             const sellerBefore = await ethers.provider.getBalance(seller.address);
-            const withdrawReceipt = await send(shop.connect(seller).withdraw());
+            const withdrawReceipt = await send(shop.connect(seller).withdraw(0n));
             const sellerAfter = await ethers.provider.getBalance(seller.address);
 
             assert.equal(sellerAfter - sellerBefore + feeOf(withdrawReceipt), PRICE);
             assert.ok(findEvent(shop, withdrawReceipt, "Withdrawn"));
             assert.equal(await contractBalance(shop), 0n);
-            assert.equal(await shop.paidOut(), true);
+            assert.equal((await getOrder(shop, 0n)).paidOut, true);
         });
     });
 
@@ -128,35 +150,35 @@ describe("Shop", () => {
         });
 
         it("only seller can confirm the order", async () => {
-            const { shop, courier, stranger } = await deployPaid();
-            await expectRevert(shop.connect(stranger).confirmOrder(courier.address), "Only seller");
+            const { shop, courier, stranger, id } = await deployPaid();
+            await expectRevert(shop.connect(stranger).confirmOrder(id, courier.address), "Only seller");
 
-            assert.equal(await shop.state(), State.Paid);
+            assert.equal((await getOrder(shop, id)).state, State.Paid);
         });
 
         it("a stranger cannot mark delivery", async () => {
 
-            const { shop, stranger } = await deployConfirmed();
-            await expectRevert(shop.connect(stranger).markDelivered(), "Only courier");
-            assert.equal(await shop.state(), State.Confirmed);
+            const { shop, stranger, id } = await deployConfirmed();
+            await expectRevert(shop.connect(stranger).markDelivered(id), "Only courier");
+            assert.equal((await getOrder(shop, id)).state, State.Confirmed);
         });
 
         it("only buyer can confirm receipt", async () => {
-            const { shop, courier } = await deployConfirmed();
-            await send(shop.connect(courier).markDelivered());
-            await expectRevert(shop.connect(courier).confirmReceived(), "Only buyer");
+            const { shop, courier, id } = await deployConfirmed();
+            await send(shop.connect(courier).markDelivered(id));
+            await expectRevert(shop.connect(courier).confirmReceived(id), "Only buyer");
         });
 
         it("only seller can withdraw", async () => {
-            const { shop, buyer } = await deployCompleted();
-            await expectRevert(shop.connect(buyer).withdraw(), "Only seller");
+            const { shop, buyer, id } = await deployCompleted();
+            await expectRevert(shop.connect(buyer).withdraw(id), "Only seller");
             assert.equal(await contractBalance(shop), PRICE);
         });
 
         it("only buyer can cancel", async () => {
 
-            const { shop, stranger } = await deployPaid();
-            await expectRevert(shop.connect(stranger).cancel(), "Only buyer");
+            const { shop, stranger, id } = await deployPaid();
+            await expectRevert(shop.connect(stranger).cancel(id), "Only buyer");
         });
 
     });
@@ -167,74 +189,242 @@ describe("Shop", () => {
             for (const value of [0n, 1n, PRICE + 1n]) {
                 await expectRevert(shop.connect(buyer).buy({ value }), "Wrong amount");
             }
-            assert.equal(await shop.state(), State.Created);
+            assert.equal(await shop.orderCount(), 0n);
             assert.equal(await contractBalance(shop), 0n);
         });
 
         it("rejects zero address, seller or buyer as courier", async () => {
-            const { shop, seller, buyer } = await deployPaid();
+            const { shop, seller, buyer, id } = await deployPaid();
             for (const addr of [ethers.ZeroAddress, seller.address, buyer.address]) {
-                await expectRevert(shop.connect(seller).confirmOrder(addr), "Invalid courier");
+                await expectRevert(shop.connect(seller).confirmOrder(id, addr), "Invalid courier");
             }
+        });
+
+        it("rejects a non-existent order id", async () => {
+            const { shop, seller, buyer, courier } = await deployPaid();
+            await expectRevert(shop.connect(seller).confirmOrder(99n, courier.address), "Invalid order");
+            await expectRevert(shop.connect(buyer).cancel(99n), "Invalid order");
+            await expectRevert(shop.connect(courier).markDelivered(99n), "Invalid order");
         });
     });
 
     describe("Order of actions and repeats", () => {
-        it("cannot confirm before payment", async () => {
-            const { shop, seller, courier } = await deploy();
-            await expectRevert(shop.connect(seller).confirmOrder(courier.address), "Wrong state");
-            assert.equal(await shop.state(), State.Created);
+        it("cannot deliver before the order is confirmed", async () => {
+            const { shop, courier, id } = await deployPaid();
+            await expectRevert(shop.connect(courier).markDelivered(id), "Only courier");
+            assert.equal((await getOrder(shop, id)).state, State.Paid);
         });
 
-        it("cannot buy twice", async () => {
-            const { shop, stranger } = await deployPaid();
-            await expectRevert(shop.connect(stranger).buy({ value: PRICE }), "Wrong state");
+        it("cannot confirm the same order twice", async () => {
+            const { shop, seller, courier, id } = await deployConfirmed();
+            await expectRevert(shop.connect(seller).confirmOrder(id, courier.address), "Wrong state");
         });
 
         it("cannot withdraw before buyer confirms receipt", async () => {
-            const { shop, seller, courier } = await deployConfirmed();
-            await send(shop.connect(courier).markDelivered());
-            await expectRevert(shop.connect(seller).withdraw(), "Wrong state");
+            const { shop, seller, courier, id } = await deployConfirmed();
+            await send(shop.connect(courier).markDelivered(id));
+            await expectRevert(shop.connect(seller).withdraw(id), "Wrong state");
         });
 
         it("payment is not paid out twice", async () => {
-            const { shop, seller } = await deployCompleted();
-            await send(shop.connect(seller).withdraw());
-            await expectRevert(shop.connect(seller).withdraw(), "Already paid out");
+            const { shop, seller, id } = await deployCompleted();
+            await send(shop.connect(seller).withdraw(id));
+            await expectRevert(shop.connect(seller).withdraw(id), "Already paid out");
         });
     });
 
     describe("Cancellation", () => {
         it("buyer cancels before confirmation and gets refunded", async () => {
-            const { shop, buyer } = await deployPaid();
+            const { shop, buyer, id } = await deployPaid();
 
             const before = await ethers.provider.getBalance(buyer.address);
-            const receipt = await send(shop.connect(buyer).cancel());
+            const receipt = await send(shop.connect(buyer).cancel(id));
             const after = await ethers.provider.getBalance(buyer.address);
 
-            
+
             const cancelled = findEvent(shop, receipt, "OrderCancelled");
             assert.equal(cancelled.args.buyer, buyer.address);
             assert.equal(cancelled.args.refund, PRICE);
-            
+
             assert.equal(after - before + feeOf(receipt), PRICE);
-            assert.equal(await shop.state(), State.Cancelled);
+            assert.equal((await getOrder(shop, id)).state, State.Cancelled);
             assert.equal(await contractBalance(shop), 0n);
         });
 
         it("cannot cancel after the seller confirmed", async () => {
-            const { shop, buyer } = await deployConfirmed();
-            await expectRevert(shop.connect(buyer).cancel(), "Wrong state");
+            const { shop, buyer, id } = await deployConfirmed();
+            await expectRevert(shop.connect(buyer).cancel(id), "Wrong state");
             assert.equal(await contractBalance(shop), PRICE);
         });
 
         it("cannot cancel twice", async () => {
-            const { shop, buyer } = await deployPaid();
-            await send(shop.connect(buyer).cancel());
-            await expectRevert(shop.connect(buyer).cancel(), "Wrong state");
+            const { shop, buyer, id } = await deployPaid();
+            await send(shop.connect(buyer).cancel(id));
+            await expectRevert(shop.connect(buyer).cancel(id), "Wrong state");
+        });
+    });
+
+    describe("Deadlines (extension)", () => {
+        it("confirmOrder sets the delivery deadline", async () => {
+            const { shop, seller, courier, id } = await deployPaid();
+            const receipt = await send(shop.connect(seller).confirmOrder(id, courier.address));
+            assert.equal((await getOrder(shop, id)).deliveryDeadline, (await blockTime(receipt)) + DELIVERY_PERIOD);
+        });
+
+        it("buyer cannot get a refund before the delivery deadline", async () => {
+            const { shop, buyer, id } = await deployConfirmed();
+            await expectRevert(shop.connect(buyer).refundAfterDeadline(id), "Delivery deadline not passed");
+            assert.equal(await contractBalance(shop), PRICE);
+        });
+
+        it("buyer gets a refund after the delivery deadline", async () => {
+            const { shop, buyer, id } = await deployConfirmed();
+            await increaseTime(DELIVERY_PERIOD + 1n);
+
+            const before = await ethers.provider.getBalance(buyer.address);
+            const receipt = await send(shop.connect(buyer).refundAfterDeadline(id));
+            const after = await ethers.provider.getBalance(buyer.address);
+
+            assert.equal(after - before + feeOf(receipt), PRICE);
+            assert.ok(findEvent(shop, receipt, "Refunded"));
+            assert.equal((await getOrder(shop, id)).state, State.Refunded);
+            assert.equal(await contractBalance(shop), 0n);
+        });
+
+        it("only buyer can get the refund", async () => {
+            const { shop, stranger, id } = await deployConfirmed();
+            await increaseTime(DELIVERY_PERIOD + 1n);
+            await expectRevert(shop.connect(stranger).refundAfterDeadline(id), "Only buyer");
+        });
+
+        it("refund cannot be taken twice", async () => {
+            const { shop, buyer, id } = await deployConfirmed();
+            await increaseTime(DELIVERY_PERIOD + 1n);
+            await send(shop.connect(buyer).refundAfterDeadline(id));
+            await expectRevert(shop.connect(buyer).refundAfterDeadline(id), "Wrong state");
+        });
+
+        it("courier cannot mark delivery after the deadline", async () => {
+            const { shop, courier, id } = await deployConfirmed();
+            await increaseTime(DELIVERY_PERIOD + 1n);
+            await expectRevert(shop.connect(courier).markDelivered(id), "Delivery deadline passed");
+            assert.equal((await getOrder(shop, id)).state, State.Confirmed);
+        });
+
+        it("seller cannot complete before the confirmation deadline", async () => {
+            const { shop, seller, courier, id } = await deployConfirmed();
+            await send(shop.connect(courier).markDelivered(id));
+            await expectRevert(shop.connect(seller).completeAfterTimeout(id), "Confirm deadline not passed");
+            assert.equal((await getOrder(shop, id)).state, State.Delivered);
+        });
+
+        it("seller completes after the confirmation deadline and withdraws", async () => {
+            const { shop, seller, courier, id } = await deployConfirmed();
+            await send(shop.connect(courier).markDelivered(id));
+            await increaseTime(CONFIRM_PERIOD + 1n);
+
+            const receipt = await send(shop.connect(seller).completeAfterTimeout(id));
+            assert.ok(findEvent(shop, receipt, "AutoCompleted"));
+            assert.equal((await getOrder(shop, id)).state, State.Completed);
+
+            await send(shop.connect(seller).withdraw(id));
+            assert.equal(await contractBalance(shop), 0n);
+        });
+
+        it("only seller can complete after the timeout", async () => {
+            const { shop, courier, stranger, id } = await deployConfirmed();
+            await send(shop.connect(courier).markDelivered(id));
+            await increaseTime(CONFIRM_PERIOD + 1n);
+            await expectRevert(shop.connect(stranger).completeAfterTimeout(id), "Only seller");
+        });
+    });
+    describe("Multiple orders (extension)", () => {
+        it("each purchase creates a new order with the next id", async () => {
+            const { shop, buyer, stranger } = await deploy();
+
+            const r0 = await send(shop.connect(buyer).buy({ value: PRICE }));
+            const r1 = await send(shop.connect(stranger).buy({ value: PRICE }));
+
+            assert.equal(findEvent(shop, r0, "Purchased").args.orderId, 0n);
+            assert.equal(findEvent(shop, r1, "Purchased").args.orderId, 1n);
+            assert.equal(await shop.orderCount(), 2n);
+
+            const all = await shop.getOrders();
+            assert.equal(all.length, 2);
+            assert.equal(all[0].buyer, buyer.address);
+            assert.equal(all[1].buyer, stranger.address);
+            assert.equal(await contractBalance(shop), 2n * PRICE);
+        });
+
+        it("orders are independent: cancelling one does not change another", async () => {
+            const { shop, buyer, stranger, seller, courier } = await deploy();
+            await send(shop.connect(buyer).buy({ value: PRICE }));
+            await send(shop.connect(stranger).buy({ value: PRICE }));
+            await send(shop.connect(seller).confirmOrder(1n, courier.address));
+
+            await send(shop.connect(buyer).cancel(0n));
+
+            assert.equal((await getOrder(shop, 0n)).state, State.Cancelled);
+            assert.equal((await getOrder(shop, 1n)).state, State.Confirmed);
+            assert.equal(await contractBalance(shop), PRICE);
+        });
+
+        it("buyer of one order cannot act on another order", async () => {
+            const { shop, buyer, stranger } = await deploy();
+            await send(shop.connect(buyer).buy({ value: PRICE }));
+            await send(shop.connect(stranger).buy({ value: PRICE }));
+
+            await expectRevert(shop.connect(buyer).cancel(1n), "Only buyer");
+            assert.equal((await getOrder(shop, 1n)).state, State.Paid);
+        });
+
+        it("courier of one order cannot mark another order as delivered", async () => {
+            const [seller, buyer, courier, stranger, courier2] = await ethers.getSigners();
+            const shop = await ethers.deployContract("Shop", ["Knyga", PRICE, DELIVERY_PERIOD, CONFIRM_PERIOD]);
+            await send(shop.connect(buyer).buy({ value: PRICE }));
+            await send(shop.connect(stranger).buy({ value: PRICE }));
+            await send(shop.connect(seller).confirmOrder(0n, courier.address));
+            await send(shop.connect(seller).confirmOrder(1n, courier2.address));
+
+            await expectRevert(shop.connect(courier).markDelivered(1n), "Only courier");
+            assert.equal((await getOrder(shop, 1n)).state, State.Confirmed);
+        });
+
+        it("withdraw pays only the completed order, once", async () => {
+            const { shop, seller, buyer, stranger, courier } = await deploy();
+            await send(shop.connect(buyer).buy({ value: PRICE }));
+            await send(shop.connect(stranger).buy({ value: PRICE }));
+
+            await send(shop.connect(seller).confirmOrder(0n, courier.address));
+            await send(shop.connect(courier).markDelivered(0n));
+            await send(shop.connect(buyer).confirmReceived(0n));
+
+            await send(shop.connect(seller).withdraw(0n));
+            assert.equal(await contractBalance(shop), PRICE);
+            await expectRevert(shop.connect(seller).withdraw(0n), "Already paid out");
+            await expectRevert(shop.connect(seller).withdraw(1n), "Wrong state");
+            assert.equal(await contractBalance(shop), PRICE);
+        });
+
+        it("deadlines are tracked per order", async () => {
+            const { shop, seller, buyer, stranger, courier } = await deploy();
+            await send(shop.connect(buyer).buy({ value: PRICE }));
+            await send(shop.connect(stranger).buy({ value: PRICE }));
+
+            await send(shop.connect(seller).confirmOrder(0n, courier.address));
+            await increaseTime(DELIVERY_PERIOD + 1n);
+            await send(shop.connect(seller).confirmOrder(1n, courier.address));
+
+            await send(shop.connect(buyer).refundAfterDeadline(0n));
+            await expectRevert(shop.connect(stranger).refundAfterDeadline(1n), "Delivery deadline not passed");
+            await send(shop.connect(courier).markDelivered(1n));
+
+            assert.equal((await getOrder(shop, 0n)).state, State.Refunded);
+            assert.equal((await getOrder(shop, 1n)).state, State.Delivered);
         });
     });
 });
+
 
 
 

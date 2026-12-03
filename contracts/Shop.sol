@@ -3,7 +3,6 @@ pragma solidity ^0.8.28;
 
 contract Shop {
     enum State {
-        Created,
         Paid,
         Confirmed,
         Delivered,
@@ -12,47 +11,56 @@ contract Shop {
         Refunded
     }
 
+    struct Order {
+        address buyer;
+        address courier;
+        State state;
+        bool paidOut;
+        uint256 deliveryDeadline;
+        uint256 confirmDeadline;
+    }
+
     address public immutable seller;
     uint256 public immutable price;
-
     string public itemName;
-    address public buyer;
-    address public courier;
-    State public state;
-    bool public paidOut;
-
+    
     uint256 public immutable deliveryPeriod;
     uint256 public immutable confirmPeriod;
-    uint256 public deliveryDeadline;
-    uint256 public confirmDeadline;
 
-    event Purchased(address indexed buyer, uint256 amount);
-    event OrderCancelled(address indexed buyer, uint256 refund);
-    event OrderConfirmed(address indexed courier, uint256 deliveryDeadline);
-    event Delivered(address indexed courier, uint256 confirmDeadline);
-    event Received(address indexed buyer);
-    event Withdrawn(address indexed seller, uint256 amount);
+    Order[] public orders;
 
-    event Refunded(address indexed buyer, uint256 amount);
-    event AutoCompleted(address indexed seller);
+    event Purchased(uint256 indexed orderId, address indexed buyer, uint256 amount);
+    event OrderCancelled(uint256 indexed orderId, address indexed buyer, uint256 refund);
+    event OrderConfirmed(uint256 indexed orderId, address indexed courier, uint256 deliveryDeadline);
+    event Delivered(uint256 indexed orderId, address indexed courier, uint256 confirmDeadline);
+    event Received(uint256 indexed orderId, address indexed buyer);
+    event Withdrawn(uint256 indexed orderId, address indexed seller, uint256 amount);
+
+    event Refunded(uint256 indexed orderId, address indexed buyer, uint256 amount);
+    event AutoCompleted(uint256 indexed orderId, address indexed seller);
 
     modifier onlySeller() {
         require(msg.sender == seller, "Only seller");
         _;
     }
 
-    modifier onlyBuyer() {
-        require(msg.sender == buyer, "Only buyer");
+    modifier orderExists(uint256 orderId) {
+        require(orderId < orders.length, "Invalid order");
         _;
     }
 
-    modifier onlyCourier() {
-        require(msg.sender == courier, "Only courier");
+    modifier onlyBuyer(uint256 orderId) {
+        require(msg.sender == orders[orderId].buyer, "Only buyer");
         _;
     }
 
-    modifier inState(State expected) {
-        require(state == expected, "Wrong state");
+    modifier onlyCourier(uint256 orderId) {
+        require(msg.sender == orders[orderId].courier, "Only courier");
+        _;
+    }
+
+    modifier inState(uint256 orderId, State expected) {
+        require(orders[orderId].state == expected, "Wrong state");
         _;
     }
 
@@ -73,91 +81,116 @@ contract Shop {
         price = _price;
         deliveryPeriod = _deliveryPeriod;
         confirmPeriod = _confirmPeriod;
-        //state numatytoji reiksme Created
     }
 
-    function buy() external payable inState(State.Created) {
+    function buy() external payable returns (uint256 orderId) {
         require(msg.sender != seller, "Seller cannot buy");
 
         require(msg.value == price, "Wrong amount");
 
-        buyer = msg.sender;
-        state = State.Paid;
-        emit Purchased(msg.sender, msg.value);
+        orderId = orders.length;
+        orders.push(Order({
+            buyer: msg.sender,
+            courier: address(0),
+            state: State.Paid,
+            paidOut: false,
+            deliveryDeadline: 0,
+            confirmDeadline: 0
+        }));
+
+        emit Purchased(orderId, msg.sender, msg.value);
     }
 
-    function cancel() external onlyBuyer inState(State.Paid) {
-        state = State.Cancelled;
+    function cancel(uint256 orderId) external orderExists(orderId) onlyBuyer(orderId) inState(orderId, State.Paid) {
+        Order storage order = orders[orderId];
+        order.state = State.Cancelled;
 
-        (bool ok, ) = buyer.call{value: price}("");
+        (bool ok, ) = order.buyer.call{value: price}("");
         require(ok, "Transfer failed");
 
-        emit OrderCancelled(buyer, price);
+        emit OrderCancelled(orderId, order.buyer, price);
     }
 
     function confirmOrder(
+        uint256 orderId,
         address _courier
-    ) external onlySeller inState(State.Paid) {
+    ) external onlySeller orderExists(orderId) inState(orderId, State.Paid) {
+        Order storage order = orders[orderId];
         require(
-            _courier != address(0) && _courier != seller && _courier != buyer,
+            _courier != address(0) && _courier != seller && _courier != order.buyer,
             "Invalid courier"
         );
-        courier = _courier;
-        state = State.Confirmed;
-        deliveryDeadline = block.timestamp + deliveryPeriod;
-        emit OrderConfirmed(_courier, deliveryDeadline);
+        order.courier = _courier;
+        order.state = State.Confirmed;
+        order.deliveryDeadline = block.timestamp + deliveryPeriod;
+        emit OrderConfirmed(orderId, _courier, order.deliveryDeadline);
     }
 
-    function markDelivered() external onlyCourier inState(State.Confirmed) {
+    function markDelivered(uint256 orderId) external orderExists(orderId) onlyCourier(orderId) inState(orderId, State.Confirmed) {
+        Order storage order = orders[orderId];
+
         require(
-            block.timestamp <= deliveryDeadline,
+            block.timestamp <= order.deliveryDeadline,
             "Delivery deadline passed."
         );
 
-        state = State.Delivered;
-        confirmDeadline = block.timestamp + confirmPeriod;
-        emit Delivered(msg.sender, confirmDeadline);
+        order.state = State.Delivered;
+        order.confirmDeadline = block.timestamp + confirmPeriod;
+        emit Delivered(orderId, msg.sender, order.confirmDeadline);
     }
 
-    function refundAfterDeadline() external onlyBuyer inState(State.Confirmed) {
+    function refundAfterDeadline(uint256 orderId) external orderExists(orderId) onlyBuyer(orderId) inState(orderId, State.Confirmed) {
+        Order storage order = orders[orderId];
         require(
-            block.timestamp > deliveryDeadline,
+            block.timestamp > order.deliveryDeadline,
             "Delivery deadline not passed."
         );
 
-        state = State.Refunded;
-        (bool ok, ) = buyer.call{value: price}("");
+        order.state = State.Refunded;
+        (bool ok, ) = order.buyer.call{value: price}("");
         require(ok, "Transfer failed");
 
-        emit Refunded(buyer, price);
+        emit Refunded(orderId, order.buyer, price);
     }
 
-    function confirmReceived() external onlyBuyer inState(State.Delivered) {
-        state = State.Completed;
-        emit Received(msg.sender);
+    function confirmReceived(uint256 orderId) external orderExists(orderId) onlyBuyer(orderId) inState(orderId, State.Delivered) {
+        orders[orderId].state = State.Completed;
+        emit Received(orderId, msg.sender);
     }
 
-    function completeAfterTimeout()
+    function completeAfterTimeout(uint256 orderId)
         external
-        onlySeller
-        inState(State.Delivered)
+        onlySeller()
+        orderExists(orderId)
+        inState(orderId, State.Delivered)
     {
+        Order storage order = orders[orderId];
         require(
-            block.timestamp > confirmDeadline,
+            block.timestamp > order.confirmDeadline,
             "Confirm deadline not passed"
         );
 
-        state = State.Completed;
-        emit AutoCompleted(msg.sender);
+        order.state = State.Completed;
+        emit AutoCompleted(orderId, msg.sender);
     }
 
-    function withdraw() external onlySeller inState(State.Completed) {
-        require(!paidOut, "Already paid out");
-        paidOut = true;
+    function withdraw(uint256 orderId) external onlySeller orderExists(orderId) inState(orderId, State.Completed) {
+        Order storage order = orders[orderId];
+        
+        require(!order.paidOut, "Already paid out");
+        order.paidOut = true;
 
         (bool ok, ) = seller.call{value: price}("");
         require(ok, "Transfer failed");
 
-        emit Withdrawn(seller, price);
+        emit Withdrawn(orderId, seller, price);
+    }
+
+    function orderCount() external view returns (uint256) {
+        return orders.length;
+    }
+
+    function getOrders() external view returns (Order[] memory) {
+        return orders;
     }
 }
