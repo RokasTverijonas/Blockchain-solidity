@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="lt">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Shop DApp</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/ethers@6.17.0/dist/ethers.umd.min.js"></script>
+</head>
+
+<body>
+    <header>
+        <div class="brand">Shop DApp</div>
+        <button id="connect" class="outline">Prijungti piniginę</button>
+    </header>
+
+    <main>
+        <!-- Transakcijų būsena ir klaidos (matosi visada) -->
+        <div id="status" class="status">Kraunama…</div>
+
+        <!-- Pasisveikinimas: rodomas, kol neprisijungta -->
+        <section id="welcome" class="welcome">
+            <div class="welcome-text">
+                <h1>Pirk saugiai: pinigai laukia sutartyje</h1>
+                <p class="lead">
+                    Išmanioji sutartis laiko pirkėjo mokėjimą, kol prekė pristatyta ir gavimas patvirtintas.
+                    Jei kas nors vėluoja, pinigai grąžinami pagal terminus.
+                </p>
+                <button id="connectHero" class="big">Prijungti MetaMask</button>
+            </div>
+
+            <ol class="steps">
+                <li><span><b>Pirkėjas</b> sumoka kainą į sutartį</span></li>
+                <li><span><b>Pardavėjas</b> patvirtina ir paskiria kurjerį</span></li>
+                <li><span><b>Kurjeris</b> pažymi pristatymą iki termino</span></li>
+                <li><span><b>Pirkėjas</b> patvirtina gavimą, pardavėjas atsiima pinigus</span></li>
+            </ol>
+        </section>
+
+        <!-- Pagrindinė dalis: rodoma prisijungus -->
+        <div id="app" class="layout" hidden>
+            <aside class="side">
+                <section class="card">
+                    <h2>Paskyra</h2>
+                    <p id="account" class="mono">Neprisijungta</p>
+                    <p id="role" class="muted"></p>
+                    <p id="network" class="muted"></p>
+                </section>
+
+                <section class="card product">
+                    <h2>Prekė</h2>
+                    <p class="item" id="itemName">…</p>
+                    <p class="price" id="price">…</p>
+                    <p class="muted">Užsakymų: <span id="orderCount">…</span></p>
+                    <button id="buy">Pirkti</button>
+                </section>
+            </aside>
+
+            <div class="content">
+                <section class="card">
+                    <div class="row">
+                        <h2>Užsakymai</h2>
+                        <button id="refresh" class="outline small">Atnaujinti</button>
+                    </div>
+                    <div id="orders"></div>
+                </section>
+
+                <section class="card">
+                    <h2>Įvykiai</h2>
+                    <ol id="events"></ol>
+                </section>
+            </div>
+        </div>
+    </main>
+
+    <footer id="contract" class="muted"></footer>
+
+    <script src="app.js"></script>
+</body>
+
+</html>

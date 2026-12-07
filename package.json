@@ -6,7 +6,8 @@
     "test": "hardhat test",
     "compile": "hardhat compile",
     "node": "hardhat node",
-    "deploy": "hardhat run scripts/deploy.js --network localhost"
+    "deploy": "hardhat run scripts/deploy.js --network localhost",
+    "web": "http-server public -p 5173 -c-1"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-ethers": "^4.2.3",
@@ -14,6 +15,7 @@
     "@types/node": "^22.20.7",
     "ethers": "^6.17.0",
     "hardhat": "^3.23.0",
+    "http-server": "^14.1.1",
     "typescript": "~6.0.3"
   }
 }
