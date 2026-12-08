@@ -16,6 +16,15 @@ function short(address) {
     return address.slice(0, 6) + "..." + address.slice(-4);
 }
 
+function nowSeconds() {
+    return BigInt(Math.floor(Date.now() / 1000));
+}
+
+function formatTime(seconds) {
+    const s = Number(seconds);
+    return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+
 
 function setStatus(text, type = "") {
     const e1 = document.getElementById("status");
@@ -60,6 +69,7 @@ async function showInfo() {
 
 async function showOrders() {
     const orders = await readShop.getOrders();
+    const seller = await readShop.seller();
     const list = document.getElementById("orders");
     list.innerHTML = "";
 
@@ -80,6 +90,21 @@ async function showOrders() {
         card.querySelector(".order-buyer").textContent = short(order.buyer);
         card.querySelector(".order-courier").textContent = courier;
 
+        const now = nowSeconds();
+        let deadlineText = "";
+        if (state === CONFIRMED) {
+            deadlineText = now <= order.deliveryDeadline
+                ? "pristatyti liko " + formatTime(order.deliveryDeadline - now)
+                : "pristatymo terminas praėjo";
+        }
+        if (state === DELIVERED) {
+            deadlineText = now <= order.confirmDeadline
+                ? "patvirtinti gavimą liko " + formatTime(order.confirmDeadline - now)
+                : "gavimo patvirtinimo terminas praėjo";
+        }
+        card.querySelector(".order-deadline").textContent = deadlineText;
+
+
         const isBuyer = same(account, order.buyer);
 
         if (state === PAID && isBuyer) {
@@ -88,6 +113,30 @@ async function showOrders() {
 
         if (state === DELIVERED && isBuyer) {
             addButton(card, "Patvirtinti gavimą", () => sendTx("Užsakymo #" + id + " gavimas", () => shop.confirmReceived(id)));
+        }
+
+        const isSeller = same(account, seller);
+
+        if (state === PAID && isSeller) {
+            const input = document.createElement("input");
+            input.placeholder = "Kurjerio adresas 0x...";
+            card.querySelector(".actions").append(input);
+            addButton(card, "Patvirtinti ir priskirti kurjerį", () => confirmOrder(id, input.value));
+        }
+        if (state === COMPLETED && isSeller && !order.paidOut) {
+            addButton(card, "Atsiimti pinigus", () => sendTx("Užsakymo #" + id + " išmokėjimas", () => shop.withdraw(id)));
+        }
+
+        const isCourier = same(account, order.courier);
+
+        if (state === CONFIRMED && isCourier && now <= order.deliveryDeadline) {
+            addButton(card, "Pažymėti pristatytą", () => sendTx("Užsakymo #" + id + " pristatymas", () => shop.markDelivered(id)));
+        }
+        if (state === CONFIRMED && isBuyer && now > order.deliveryDeadline) {
+            addButton(card, "Atgauti pinigus", () => sendTx("Užsakymo #" + id + " grąžinimas", () => shop.refundAfterDeadline(id)));
+        }
+        if (state === DELIVERED && isSeller && now > order.confirmDeadline) {
+            addButton(card, "Užbaigti po termino", () => sendTx("Užsakymo #" + id + " užbaigimas", () => shop.completeAfterTimeout(id)));
         }
 
         list.append(card);
@@ -156,14 +205,29 @@ async function buy() {
     await sendTx("Pirkimas", () => shop.buy({ value: price }));
 }
 
+async function confirmOrder(id, courier) {
+    courier = courier.trim();
+    if (!ethers.isAddress(courier)) {
+        throw new Error("neteisingas kurjerio adresas.");
+    }
+    await sendTx("Užsakymo #" + id + " patvirtinimas", () => shop.confirmOrder(id, courier));
+}
+
 document.getElementById("connect").onclick = () => connect().catch(showError);
 document.getElementById("connectHero").onclick = () => connect().catch(showError);
 document.getElementById("buy").onclick = () => buy().catch(showError);
-document.getElementById("refresh").onclick = () => showInfo().catch(showError); 
+document.getElementById("refresh").onclick = () => showInfo().catch(showError);
 
 if (window.ethereum) {
     window.ethereum.on("accountsChanged", () => connect().catch(showError));
     window.ethereum.on("chainChanged", () => connect().catch(showError));
 }
+
+setInterval(() => {
+    const typing = document.activeElement.tagName === "INPUT";
+    if (account !== null && !busy && !typing) {
+        showOrders().catch(showError);
+    }
+}, 5000);
 
 main().catch(showError);
