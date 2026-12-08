@@ -4,6 +4,13 @@ let shop = null;    // sutartis rašymui (per MetaMask)
 let account = null; // prijungta paskyra
 let busy = false; //ar vyksta dabar transakcija?
 
+const STATE_NAMES = ["Apmokėta", "Patvirtinta", "Pristatyta", "Užbaigta", "Atšaukta", "Grąžinta"];
+
+function short(address) {
+    return address.slice(0, 6) + "..." + address.slice(-4);
+}
+
+
 function setStatus(text, type = "") {
     const e1 = document.getElementById("status");
     e1.textContent = text;
@@ -41,6 +48,34 @@ async function showInfo() {
     const seller = await readShop.seller();
     const isSeller = account !== null && account.toLowerCase() === seller.toLowerCase();
     document.getElementById("buy").disabled = shop === null || isSeller || busy;
+
+    await showOrders();
+}
+
+async function showOrders() {
+    const orders = await readShop.getOrders();
+    const list = document.getElementById("orders");
+    list.innerHTML = "";
+
+    if (orders.length === 0) {
+        list.textContent = "Užsakymų dar nėra";
+        return;
+    }
+
+    for (let id = orders.length - 1; id >= 0; id--) {
+        const order = orders[id];
+        const state = Number(order.state);
+        const courier = order.courier === ethers.ZeroAddress ? "nepriskirtas" : short(order.courier);
+
+        const card = document.getElementById("orderTemplate").content.cloneNode(true);
+        card.querySelector(".order-id").textContent = "#" + id;
+        card.querySelector(".order-state").textContent = STATE_NAMES[state];
+        card.querySelector(".order-state").classList.add("state-" + state);
+        card.querySelector(".order-buyer").textContent = short(order.buyer);
+        card.querySelector(".order-courier").textContent = courier;
+
+        list.append(card);
+    }
 }
 
 async function connect() {
