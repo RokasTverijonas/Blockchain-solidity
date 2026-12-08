@@ -2,6 +2,7 @@ let deployment;     // adresas ir ABI
 let readShop;       // sutartis skaitymui (per Hardhat RPC)
 let shop = null;    // sutartis rašymui (per MetaMask)
 let account = null; // prijungta paskyra
+let busy = false; //ar vyksta dabar transakcija?
 
 function setStatus(text, type = "") {
     const e1 = document.getElementById("status");
@@ -9,7 +10,11 @@ function setStatus(text, type = "") {
     e1.className = "status " + type;
 }
 function showError(e) {
-    setStatus("Klaida: " + (e.shortMessage ?? e.message), "error");
+    let text = e.reason ?? e.shortMessage ?? e.message;
+    if (e.code === "ACTION_REJECTED") {
+        text = "transakcija atmesta Metamask lange."
+    }
+    setStatus("Klaida: " + text, "error");
 }
 
 async function main() {
@@ -19,12 +24,23 @@ async function main() {
     const provider = new ethers.JsonRpcProvider(deployment.rpcUrl);
     readShop = new ethers.Contract(deployment.address, deployment.abi, provider);
 
-    document.getElementById("itemName").textContent = await readShop.itemName();
-    document.getElementById("price").textContent = ethers.formatEther(await readShop.price()) + " ETH";
-    document.getElementById("orderCount").textContent = await readShop.orderCount();
 
     document.getElementById("contract").textContent = "Sutartis " + deployment.address;
+    await showInfo();
     setStatus("Sutartis rasta. Prisijunk su Metamask");
+}
+
+async function showInfo() {
+    const price = await readShop.price();
+
+    document.getElementById("itemName").textContent = await readShop.itemName();
+    document.getElementById("price").textContent = ethers.formatEther(price) + " ETH";
+    document.getElementById("orderCount").textContent = await readShop.orderCount();
+    document.getElementById("buy").textContent = "Pirkti už " + ethers.formatEther(price) + " ETH";
+
+    const seller = await readShop.seller();
+    const isSeller = account !== null && account.toLowerCase() === seller.toLowerCase();
+    document.getElementById("buy").disabled = shop === null || isSeller || busy;
 }
 
 async function connect() {
@@ -37,6 +53,7 @@ async function connect() {
     const chainId = BigInt(await window.ethereum.request({ method: "eth_chainId" }));
     if (chainId !== BigInt(deployment.chainId)) {
         shop = null;
+        await showInfo();
         throw new Error("Metamask prijungtas prie tinklo " + chainId + ". Pasirink Hardhat Local (" + deployment.chainId + ").");
     }
 
@@ -54,11 +71,32 @@ async function connect() {
     document.getElementById("app").hidden = false;
     document.getElementById("connect").hidden = true;
 
+    await showInfo();
     setStatus("Prisijungta.", "ok");
+}
+
+async function buy() {
+    busy = true;
+    await showInfo();
+    try {
+        const price = await readShop.price();
+        setStatus("Patvirtink transakciją Metamask lange...", "pending");
+        const tx = await shop.buy({ value: price });
+
+        setStatus("Transakcija išsiųsta, laukiama bloko...", "pending");
+        const receipt = await tx.wait();
+
+        setStatus("Pirkimas įvykdytas bloke " + receipt.blockNumber + ".", "ok");
+    } finally {
+        busy = false;
+        await showInfo();
+    }
 }
 
 document.getElementById("connect").onclick = () => connect().catch(showError);
 document.getElementById("connectHero").onclick = () => connect().catch(showError);
+document.getElementById("buy").onclick = () => buy().catch(showError);
+document.getElementById("refresh").onclick = () => showInfo().catch(showError); 
 
 if (window.ethereum) {
     window.ethereum.on("accountsChanged", () => connect().catch(showError));
