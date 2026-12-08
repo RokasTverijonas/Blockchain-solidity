@@ -6,6 +6,12 @@ let busy = false; //ar vyksta dabar transakcija?
 
 const STATE_NAMES = ["Apmokėta", "Patvirtinta", "Pristatyta", "Užbaigta", "Atšaukta", "Grąžinta"];
 
+const PAID = 0, CONFIRMED = 1, DELIVERED = 2, COMPLETED = 3;
+
+function same(a, b) {
+    return a !== null && b !== null && a.toLowerCase() === b.toLowerCase();
+}
+
 function short(address) {
     return address.slice(0, 6) + "..." + address.slice(-4);
 }
@@ -46,7 +52,7 @@ async function showInfo() {
     document.getElementById("buy").textContent = "Pirkti už " + ethers.formatEther(price) + " ETH";
 
     const seller = await readShop.seller();
-    const isSeller = account !== null && account.toLowerCase() === seller.toLowerCase();
+    const isSeller = same(account, seller);
     document.getElementById("buy").disabled = shop === null || isSeller || busy;
 
     await showOrders();
@@ -73,6 +79,16 @@ async function showOrders() {
         card.querySelector(".order-state").classList.add("state-" + state);
         card.querySelector(".order-buyer").textContent = short(order.buyer);
         card.querySelector(".order-courier").textContent = courier;
+
+        const isBuyer = same(account, order.buyer);
+
+        if (state === PAID && isBuyer) {
+            addButton(card, "Atšaukti", () => sendTx("Užsakymo #" + id + " atšaukimas", () => shop.cancel(id)));
+        }
+
+        if (state === DELIVERED && isBuyer) {
+            addButton(card, "Patvirtinti gavimą", () => sendTx("Užsakymo #" + id + " gavimas", () => shop.confirmReceived(id)));
+        }
 
         list.append(card);
     }
@@ -110,22 +126,34 @@ async function connect() {
     setStatus("Prisijungta.", "ok");
 }
 
-async function buy() {
+async function sendTx(label, action) {
     busy = true;
     await showInfo();
     try {
-        const price = await readShop.price();
-        setStatus("Patvirtink transakciją Metamask lange...", "pending");
-        const tx = await shop.buy({ value: price });
+        setStatus(label + ": patvirtink transakciją Metamask lange...", "pending");
+        const tx = await action();
 
-        setStatus("Transakcija išsiųsta, laukiama bloko...", "pending");
+        setStatus(label + ": išsiųsta, laukiama bloko...", "pending");
         const receipt = await tx.wait();
 
-        setStatus("Pirkimas įvykdytas bloke " + receipt.blockNumber + ".", "ok");
+        setStatus(label + ": įvykdyta bloke " + receipt.blockNumber + ".", "ok");
     } finally {
         busy = false;
         await showInfo();
     }
+}
+
+function addButton(card, text, action) {
+    const button = document.createElement("button");
+    button.textContent = text;
+    button.disabled = busy || shop === null;
+    button.onclick = () => action().catch(showError);
+    card.querySelector(".actions").append(button);
+}
+
+async function buy() {
+    const price = await readShop.price();
+    await sendTx("Pirkimas", () => shop.buy({ value: price }));
 }
 
 document.getElementById("connect").onclick = () => connect().catch(showError);
