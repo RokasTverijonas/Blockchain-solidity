@@ -65,6 +65,7 @@ async function showInfo() {
     document.getElementById("buy").disabled = shop === null || isSeller || busy;
 
     await showOrders();
+    await showEvents();
 }
 
 async function showOrders() {
@@ -73,13 +74,20 @@ async function showOrders() {
     const list = document.getElementById("orders");
     list.innerHTML = "";
 
-    if (orders.length === 0) {
-        list.textContent = "Užsakymų dar nėra";
-        return;
-    }
+    const isSeller = same(account, seller);
+    document.getElementById("ordersTitle").textContent = isSeller ? "Visi užsakymai" : "Mano užsakymai";
+    let shown = 0;
 
     for (let id = orders.length - 1; id >= 0; id--) {
         const order = orders[id];
+        const isBuyer = same(account, order.buyer);
+        const isCourier = same(account, order.courier);
+
+        if (!isSeller && !isBuyer && !isCourier) {
+            continue;
+        }
+        shown++;
+
         const state = Number(order.state);
         const courier = order.courier === ethers.ZeroAddress ? "nepriskirtas" : short(order.courier);
 
@@ -105,8 +113,6 @@ async function showOrders() {
         card.querySelector(".order-deadline").textContent = deadlineText;
 
 
-        const isBuyer = same(account, order.buyer);
-
         if (state === PAID && isBuyer) {
             addButton(card, "Atšaukti", () => sendTx("Užsakymo #" + id + " atšaukimas", () => shop.cancel(id)));
         }
@@ -114,8 +120,6 @@ async function showOrders() {
         if (state === DELIVERED && isBuyer) {
             addButton(card, "Patvirtinti gavimą", () => sendTx("Užsakymo #" + id + " gavimas", () => shop.confirmReceived(id)));
         }
-
-        const isSeller = same(account, seller);
 
         if (state === PAID && isSeller) {
             const input = document.createElement("input");
@@ -126,8 +130,6 @@ async function showOrders() {
         if (state === COMPLETED && isSeller && !order.paidOut) {
             addButton(card, "Atsiimti pinigus", () => sendTx("Užsakymo #" + id + " išmokėjimas", () => shop.withdraw(id)));
         }
-
-        const isCourier = same(account, order.courier);
 
         if (state === CONFIRMED && isCourier && now <= order.deliveryDeadline) {
             addButton(card, "Pažymėti pristatytą", () => sendTx("Užsakymo #" + id + " pristatymas", () => shop.markDelivered(id)));
@@ -140,6 +142,30 @@ async function showOrders() {
         }
 
         list.append(card);
+    }
+
+        if (shown === 0) {
+        list.textContent = isSeller ? "Užsakymų dar nėra." : "Tu dar neturi užsakymų.";
+    }
+}
+
+async function showEvents() {
+    // Visi šios sutarties įvykiai nuo 0 iki paskutinio bloko
+    const logs = await readShop.queryFilter("*", 0, "latest");
+    const list = document.getElementById("events");
+    list.innerHTML = "";
+
+    if (logs.length === 0) {
+        list.textContent = "Įvykių dar nėra.";
+        return;
+    }
+
+    // 10 paskutinių, naujausias viršuje
+    for (const log of logs.slice(-10).reverse()) {
+        const li = document.createElement("li");
+        li.textContent = log.eventName + " · užsakymas #" + log.args.orderId
+            + " · " + short(log.args[1]) + " · blokas " + log.blockNumber;
+        list.append(li);
     }
 }
 

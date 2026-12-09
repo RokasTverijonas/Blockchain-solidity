@@ -4,14 +4,14 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Shop DApp</title>
+    <title>OpenShop DApp</title>
     <link rel="stylesheet" href="styles.css">
     <script src="https://cdn.jsdelivr.net/npm/ethers@6.17.0/dist/ethers.umd.min.js"></script>
 </head>
 
 <body>
     <header>
-        <div class="brand">Shop DApp</div>
+        <div class="brand">OpenShop DApp</div>
         <button id="connect" class="outline">Prijungti piniginę</button>
     </header>
 
@@ -50,6 +50,7 @@
 
                 <section class="card product">
                     <h2>Prekė</h2>
+                    <img src="images/watch.svg" alt="Laikrodis" class="product-img">
                     <p class="item" id="itemName">…</p>
                     <p class="price" id="price">…</p>
                     <p class="muted">Užsakymų: <span id="orderCount">…</span></p>
@@ -60,7 +61,7 @@
             <div class="content">
                 <section class="card">
                     <div class="row">
-                        <h2>Užsakymai</h2>
+                        <h2 id="ordersTitle">Užsakymai</h2>
                         <button id="refresh" class="outline small">Atnaujinti</button>
                     </div>
                     <div id="orders"></div>

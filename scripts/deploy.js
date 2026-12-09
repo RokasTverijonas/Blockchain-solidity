@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import { network } from "hardhat";
 
-const ITEM_NAME = "Knyga";
+const ITEM_NAME = "Laikrodis";
 const PRICE = 10n ** 18n;
 
 const DELIVERY_PERIOD = 120n;

@@ -141,3 +141,125 @@ input {
 .order-deadline {
   margin-left: 8px;
 }
+
+h2,
+h3 {
+  margin: 0 0 8px;
+}
+
+p {
+  margin: 4px 0;
+}
+
+.welcome {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 40px;
+  align-items: center;
+  margin-top: 40px;
+}
+
+.welcome h1 {
+  font-size: 34px;
+  line-height: 1.2;
+}
+
+.lead {
+  color: #5f7270;
+  font-size: 17px;
+}
+
+.steps {
+  background: white;
+  border: 1px solid #dde6e4;
+  border-radius: 12px;
+  padding: 20px 20px 20px 40px;
+}
+
+.steps li {
+  padding: 6px 0;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.side,
+.content {
+  display: grid;
+  gap: 20px;
+}
+
+.mono {
+  font-family: Consolas, monospace;
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.item {
+  font-size: 20px;
+  font-weight: bold;
+}
+
+.price {
+  font-size: 28px;
+  font-weight: bold;
+  color: #0f766e;
+}
+
+.product button {
+  width: 100%;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+button.outline {
+  background: transparent;
+  color: #0f766e;
+  border: 1px solid #0f766e;
+  margin-top: 0;
+}
+
+header button.outline {
+  color: white;
+  border-color: #5eead4;
+}
+
+button.small {
+  padding: 6px 12px;
+  font-size: 14px;
+}
+
+@media (max-width: 760px) {
+
+  .welcome,
+  .layout {
+    grid-template-columns: 1fr;
+  }
+
+  .welcome {
+    margin-top: 16px;
+    gap: 24px;
+  }
+
+  .welcome h1 {
+    font-size: 26px;
+  }
+
+  header {
+    padding: 12px 16px;
+  }
+}
+
+#events {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
