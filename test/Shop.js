@@ -423,6 +423,97 @@ describe("Shop", () => {
             assert.equal((await getOrder(shop, 1n)).state, State.Delivered);
         });
     });
+
+    describe("Permissions (v0.3)", () => {
+        it("seller cannot cancel the buyer's order", async () => {
+            const { shop, seller, id } = await deployPaid();
+            await expectRevert(shop.connect(seller).cancel(id), "Only buyer");
+            assert.equal((await getOrder(shop, id)).state, State.Paid);
+            assert.equal(await contractBalance(shop), PRICE);
+        });
+
+        it("buyer cannot mark own order as delivered", async () => {
+            const { shop, buyer, id } = await deployConfirmed();
+            await expectRevert(shop.connect(buyer).markDelivered(id), "Only courier");
+            assert.equal((await getOrder(shop, id)).state, State.Confirmed);
+        });
+
+        it("seller cannot mark the order as delivered instead of the courier", async () => {
+            const { shop, seller, id } = await deployConfirmed();
+            await expectRevert(shop.connect(seller).markDelivered(id), "Only courier");
+            assert.equal((await getOrder(shop, id)).state, State.Confirmed);
+        });
+
+        it("seller cannot take the buyer's refund after the deadline", async () => {
+            const { shop, seller, id } = await deployConfirmed();
+            await increaseTime(DELIVERY_PERIOD + 1n);
+            await expectRevert(shop.connect(seller).refundAfterDeadline(id), "Only buyer");
+            assert.equal(await contractBalance(shop), PRICE);
+        });
+
+        it("seller cannot confirm receipt instead of the buyer", async () => {
+            const { shop, seller, courier, id } = await deployConfirmed();
+            await send(shop.connect(courier).markDelivered(id));
+            await expectRevert(shop.connect(seller).confirmReceived(id), "Only buyer");
+            assert.equal((await getOrder(shop, id)).state, State.Delivered);
+        });
+
+        it("a stranger cannot confirm receipt", async () => {
+            const { shop, courier, stranger, id } = await deployConfirmed();
+            await send(shop.connect(courier).markDelivered(id));
+            await expectRevert(shop.connect(stranger).confirmReceived(id), "Only buyer");
+            assert.equal((await getOrder(shop, id)).state, State.Delivered);
+        });
+
+        it("buyer cannot complete the order after the timeout", async () => {
+            const { shop, buyer, courier, id } = await deployConfirmed();
+            await send(shop.connect(courier).markDelivered(id));
+            await increaseTime(CONFIRM_PERIOD + 1n);
+            await expectRevert(shop.connect(buyer).completeAfterTimeout(id), "Only seller");
+            assert.equal((await getOrder(shop, id)).state, State.Delivered);
+        });
+
+        it("courier cannot withdraw the payment", async () => {
+            const { shop, courier, id } = await deployCompleted();
+            await expectRevert(shop.connect(courier).withdraw(id), "Only seller");
+            assert.equal(await contractBalance(shop), PRICE);
+            assert.equal((await getOrder(shop, id)).paidOut, false);
+        });
+    });
+
+    describe("Gas optimization checks (v0.3)", () => {
+        it("a new order starts empty: Paid, no courier, no deadlines, not paid out", async () => {
+            const { shop, buyer, id } = await deployPaid();
+            const order = await getOrder(shop, id);
+            assert.equal(order.buyer, buyer.address);
+            assert.equal(order.courier, ethers.ZeroAddress);
+            assert.equal(order.state, State.Paid);
+            assert.equal(order.paidOut, false);
+            assert.equal(order.deliveryDeadline, 0n);
+            assert.equal(order.confirmDeadline, 0n);
+        });
+
+        it("markDelivered stores the confirm deadline and emits the same value", async () => {
+            const { shop, courier, id } = await deployConfirmed();
+            const receipt = await send(shop.connect(courier).markDelivered(id));
+            const expected = (await blockTime(receipt)) + CONFIRM_PERIOD;
+            assert.equal((await getOrder(shop, id)).confirmDeadline, expected);
+            assert.equal(findEvent(shop, receipt, "Delivered").args.confirmDeadline, expected);
+        });
+
+        it("at the exact deadline second the courier can still deliver, but the buyer cannot refund", async () => {
+            const { shop, buyer, courier, id } = await deployConfirmed();
+            const deadline = (await getOrder(shop, id)).deliveryDeadline;
+
+            await ethers.provider.send("evm_setNextBlockTimestamp", [Number(deadline)]);
+            await expectRevert(shop.connect(buyer).refundAfterDeadline(id), "Delivery deadline not passed");
+
+            await ethers.provider.send("evm_setNextBlockTimestamp", [Number(deadline)]);
+            await send(shop.connect(courier).markDelivered(id));
+            assert.equal((await getOrder(shop, id)).state, State.Delivered);
+        });
+    });
+
 });
 
 
