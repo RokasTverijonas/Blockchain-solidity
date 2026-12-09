@@ -11,13 +11,14 @@ contract Shop {
         Refunded
     }
 
+    // v0.3 (gas): terminai uint64 ir sudėti šalia adresų, kad užsakymas užimtų 2 storage langelius vietoj 4
     struct Order {
         address buyer;
+        uint64 deliveryDeadline;
         address courier;
         State state;
         bool paidOut;
-        uint256 deliveryDeadline;
-        uint256 confirmDeadline;
+        uint64 confirmDeadline;
     }
 
     address public immutable seller;
@@ -89,14 +90,9 @@ contract Shop {
         require(msg.value == price, "Wrong amount");
 
         orderId = orders.length;
-        orders.push(Order({
-            buyer: msg.sender,
-            courier: address(0),
-            state: State.Paid,
-            paidOut: false,
-            deliveryDeadline: 0,
-            confirmDeadline: 0
-        }));
+        // v0.3 (gas): naujas užsakymas jau nulinis (state = Paid), todėl įrašomas tik pirkėjas
+        Order storage order = orders.push();
+        order.buyer = msg.sender;
 
         emit Purchased(orderId, msg.sender, msg.value);
     }
@@ -122,8 +118,10 @@ contract Shop {
         );
         order.courier = _courier;
         order.state = State.Confirmed;
-        order.deliveryDeadline = block.timestamp + deliveryPeriod;
-        emit OrderConfirmed(orderId, _courier, order.deliveryDeadline);
+        // v0.3 (gas): terminas lokaliame kintamajame, kad įvykiui nereikėtų jo vėl skaityti iš storage
+        uint64 deadline = uint64(block.timestamp + deliveryPeriod);
+        order.deliveryDeadline = deadline;
+        emit OrderConfirmed(orderId, _courier, deadline);
     }
 
     function markDelivered(uint256 orderId) external orderExists(orderId) onlyCourier(orderId) inState(orderId, State.Confirmed) {
@@ -135,8 +133,10 @@ contract Shop {
         );
 
         order.state = State.Delivered;
-        order.confirmDeadline = block.timestamp + confirmPeriod;
-        emit Delivered(orderId, msg.sender, order.confirmDeadline);
+        // v0.3 (gas): terminas lokaliame kintamajame, kad įvykiui nereikėtų jo vėl skaityti iš storage
+        uint64 deadline = uint64(block.timestamp + confirmPeriod);
+        order.confirmDeadline = deadline;
+        emit Delivered(orderId, msg.sender, deadline);
     }
 
     function refundAfterDeadline(uint256 orderId) external orderExists(orderId) onlyBuyer(orderId) inState(orderId, State.Confirmed) {
