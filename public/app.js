@@ -150,8 +150,8 @@ async function showOrders() {
 }
 
 async function showEvents() {
-    // Visi šios sutarties įvykiai nuo 0 iki paskutinio bloko
-    const logs = await readShop.queryFilter("*", 0, "latest");
+    // Visi šios sutarties įvykiai nuo diegimo bloko iki paskutinio
+    const logs = await readShop.queryFilter("*", deployment.deployBlock, "latest");
     const list = document.getElementById("events");
     list.innerHTML = "";
 
@@ -169,6 +169,8 @@ async function showEvents() {
     }
 }
 
+const NETWORK_NAMES = { 31337: "Hardhat Local", 11155111: "Sepolia" };
+
 async function connect() {
     if (!window.ethereum) throw new Error("MetaMask nerastas. Įdiek MetaMask plėtinį.");
 
@@ -180,7 +182,7 @@ async function connect() {
     if (chainId !== BigInt(deployment.chainId)) {
         shop = null;
         await showInfo();
-        throw new Error("Metamask prijungtas prie tinklo " + chainId + ". Pasirink Hardhat Local (" + deployment.chainId + ").");
+        throw new Error("Metamask prijungtas prie tinklo " + chainId + ". Pasirink " + NETWORK_NAMES[deployment.chainId] + " (" + deployment.chainId + ").");
     }
 
     const provider = new ethers.BrowserProvider(window.ethereum);
@@ -191,7 +193,7 @@ async function connect() {
     const isSeller = account.toLowerCase() === seller.toLowerCase();
     document.getElementById("account").textContent = account;
     document.getElementById("role").textContent = isSeller ? "Rolė: pardavėjas" : "Rolė: pirkėjas / kurjeris";
-    document.getElementById("network").textContent = "Tinklas: Hardhat Local (chain " + chainId + ")";
+    document.getElementById("network").textContent = "Tinklas: " + NETWORK_NAMES[deployment.chainId] + " (chain " + chainId + ")";
 
     document.getElementById("welcome").hidden = true;
     document.getElementById("app").hidden = false;

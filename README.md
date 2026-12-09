@@ -97,7 +97,7 @@ Versijos: Node.js 22, Hardhat 3.23, Solidity 0.8.39, ethers 6.17.
 
 MetaMask: pridėti tinklą RPC `http://127.0.0.1:8545`, chain ID `31337`, valiuta `ETH`, ir importuoti Hardhat paskyras iš `npm run node` išvesties: #0 pardavėjas, #1 pirkėjas, #2 kurjeris (vieši testiniai raktai, tik vietiniam tinklui). Perkrovus `npm run node`, reikia vėl paleisti `npm run deploy`, o MetaMask paskyroms paspausti _Delete activity and nonce data_.
 
-Frontendas sutarties adresą ir ABI gauna iš `public/deployment.json`, kurį sukuria `npm run deploy`. Duomenys skaitomi per Hardhat RPC, transakcijos siunčiamos per MetaMask.
+Frontendas sutarties adresą, tinklą ir ABI gauna iš `public/deployment.json`, kurį sukuria `npm run deploy` arba `npm run deploy:sepolia`. Duomenys skaitomi per jame nurodytą RPC, transakcijos siunčiamos per MetaMask.
 
 ## DApp
 
@@ -129,6 +129,21 @@ Su MetaMask patikrinta: visa eiga (pirkimas → patvirtinimas → pristatymas �
 | Kurjerio vaizdas            | Telefono vaizdas              |
 | --------------------------- | ----------------------------- |
 | ![](images/pristatymas.png) | ![](images/mobileVersion.png) |
+
+## Sepolia
+
+Sutartis įdiegta Sepolia testiniame tinkle: [Sutartis](https://sepolia.etherscan.io/address/0xef1d0209B7960DFDAf50f9A3cdB879BfB7335049) (kaina 0.001 ETH, terminai po 300 s, nes ETH gaunamas iš faucet, o transakcijos lėtesnės).
+
+Per DApp ir MetaMask atlikta visa eiga su trimis atskiromis paskyromis (pardavėjas, pirkėjas, kurjeris): `Purchased` → `OrderConfirmed` → `Delivered` → `Received` → `Withdrawn`.
+
+![](images/sepolia.png)
+
+Diegimas:
+```bash
+npx hardhat keystore set SEPOLIA_PRIVATE_KEY   # pardavėjo raktas, saugomas užšifruotas, ne repozitorijoje
+npm run deploy:sepolia # diegimas į Sepolia
+```
+`deploy.js` pagal tinklą parenka kainą, terminus ir RPC, o į `deployment.json` įrašo `chainId` ir diegimo bloką. Frontendas tinklą atpažįsta pagal `deployment.chainId`.
 
 ## DI peržiūra (v0.3)
 
